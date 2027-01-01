@@ -8,11 +8,13 @@ import { ownsAmbientCue } from '@/store/ambient'
 import {
   $completionSoundVariantId,
   $completionSoundVolume,
+  $completionSoundWhen,
   NO_COMPLETION_SOUND_VARIANT_ID,
   resolveCompletionSoundVariantId,
   resolveCompletionSoundVolume
 } from '@/store/completion-sound'
 import { $hapticsMuted } from '@/store/haptics'
+import { isBackgrounded } from '@/store/native-notifications'
 
 type OscType = OscillatorType
 
@@ -512,6 +514,14 @@ export function playCompletionSound(dedupeKey?: string) {
   if ($completionSoundVariantId.get() === NO_COMPLETION_SOUND_VARIANT_ID || $completionSoundVolume.get() <= 0) {
     return
   }
+
+  // Same place for the same reason: a focused window that stays quiet must not take the cue.
+  const onlyInBackground = $completionSoundWhen.get() === 'background'
+
+  if (onlyInBackground && !isBackgrounded()) {
+    return
+  }
+
   const play = () => playVariant($completionSoundVariantId.get())
 
   if (!dedupeKey) {
@@ -523,7 +533,7 @@ export function playCompletionSound(dedupeKey?: string) {
   }
 
   // A user can mute this window while the ownership request is in flight.
-  void ownsAmbientCue(`sound:${dedupeKey}`).then(owns => owns && !$hapticsMuted.get() && play())
+  void ownsAmbientCue(`sound:${dedupeKey}`, onlyInBackground).then(owns => owns && !$hapticsMuted.get() && play())
 }
 
 interface AirPuffSpec {
