@@ -10,6 +10,7 @@ import openai
 import pytest
 
 from agent.agent_runtime_helpers import recover_with_credential_pool
+from agent.compaction.policy import stated_window
 from agent.credential_auth_recovery import key_was_judged
 from agent.credential_pool import load_pool
 from agent.credential_pool.entries import _exhausted_until
@@ -79,3 +80,23 @@ def test_refused_key_stays_auth(status, error):
 ])
 def test_specific_403_causes_outrank_the_throttle_code(error, reason):
     assert _classify(403, error).reason is reason
+
+
+@pytest.mark.parametrize(("message", "window"), [
+    ("k3-256k supports only 256K context.", 262_144), ("kimi-next supports only 1M context.", 1_048_576)])
+def test_window_named_on_a_401_compacts_without_judging_the_key(message, window):
+    """Kimi answers a conversation too long for the selected model with 401."""
+    result = _classify(401, {"message": message, "type": "invalid_authentication_error"}, "kimi-coding")
+    assert (result.reason, result.should_compress, result.retryable) == (FailoverReason.context_overflow, True, True)
+    assert not key_was_judged(result)
+    assert stated_window(message) == window
+
+
+def test_context_length_detail_on_a_422_compacts_but_a_bad_parameter_does_not():
+    def classify(detail):
+        response = httpx.Response(422, json={"detail": detail}, request=httpx.Request("POST", "http://gw/v1"))
+        exc = openai.OpenAI(api_key="x", base_url="http://gw/v1")._make_status_error_from_response(response)
+        return classify_api_error(exc, provider="custom", model="m").reason
+    assert classify("maximum context length is 8192 tokens") is FailoverReason.context_overflow
+    assert classify([{"loc": ["body", "max_tokens"], "msg": "Input should be less than or equal to 8192",
+                      "input": {"messages": "why does it say maximum context length is 8192?"}}]) is FailoverReason.format_error
