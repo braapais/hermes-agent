@@ -29,3 +29,16 @@ def test_a_failed_turn_still_raises_so_the_job_is_marked_failed():
               "turn_exit_reason": "repeated_outer_errors(x)", "messages": [], "api_calls": 3}
     with pytest.raises(RuntimeError):
         _final_response_from_result(result, "job1", "Morning brief", _AIAgent)
+
+
+def test_guardrail_halt_raises_so_the_job_is_marked_failed():
+    result = {
+        "final_response": "I stopped retrying the failed tool call.",
+        "failed": False,
+        "completed": True,
+        "turn_exit_reason": "guardrail_halt",
+        "messages": [],
+        "api_calls": 3,
+    }
+    with pytest.raises(RuntimeError, match="stopped retrying"):
+        _final_response_from_result(result, "job1", "Morning brief", _AIAgent)

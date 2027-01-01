@@ -1991,8 +1991,8 @@ def _run_agent_with_watchdog(
 
 def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgent) -> str:
     """Deliverable final response from a ``run_conversation`` result. Raises RuntimeError on
-    `failed=True`/`completed=False`: the error text may sit in `final_response` and would otherwise
-    be delivered as the reply with the job marked ok."""
+    `failed=True`/`completed=False` or a tool-guardrail halt: the error text may sit in
+    `final_response` and would otherwise be delivered as the reply with the job marked ok."""
     # If the agent itself reported failure (e.g. all retries exhausted on API errors, model abort, mid-run
     # interrupt), do not silently mark the job as successful. run_agent populates
     # `failed=True`/`completed=False` on these paths and may put the error into `final_response`, which
@@ -2003,6 +2003,8 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
     max_iteration_summary = is_max_iteration_handoff(result)
     if result.get("failed") is True or (result.get("completed") is False and not max_iteration_summary):
         raise _ur.failed_turn_error(result, final_response_text)
+    if turn_exit_reason == "guardrail_halt":
+        raise _ur.failed_turn_error(result, final_response_text or "agent stopped by tool guardrail")
     if (err := refused_turn_error(result, result.get("final_response") or "")):
         raise RuntimeError(err)
     if max_iteration_summary:
